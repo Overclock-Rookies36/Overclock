@@ -44,7 +44,20 @@ def get_actor_news(actor: str, title: str) -> dict:
     return get_ai().search_actor_news(actor, title)
 
 
-# 야식·음료 수식어 생성 (같은 작품과 메뉴 조합은 하루 동안 재사용)
+# 야식·음료 페어링 (같은 작품은 하루 동안 재사용)
 @st.cache_data(show_spinner=False, ttl=86400)
-def get_snack_pairing(title: str, media_type: str, genres: str, food: str, drink: str) -> dict:
-    return get_ai().generate_snack_pairing(title, media_type, genres, food, drink)
+def get_snack_pairing(title: str, media_type: str, genres: str, menu_version: str) -> str:
+    # menu_version을 캐시 키에 포함해 페어링 규칙 변경 시 예전 결과를 재사용하지 않습니다.
+    return get_ai().generate_snack_pairing(title, media_type, genres)
+
+
+# 줄거리 번역 (같은 원문은 14일 동안 재사용). 실패는 캐시하지 않습니다.
+@st.cache_data(show_spinner=False, ttl=86400 * 14)
+def translate_description(text: str) -> str:
+    ai = get_ai()
+    if ai is None:
+        raise RuntimeError("missing api key")
+    translated = ai.translate_descriptions_to_korean([text])
+    if not translated or not str(translated[0]).strip():
+        raise RuntimeError("empty translation")
+    return str(translated[0]).strip()

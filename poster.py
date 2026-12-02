@@ -1,5 +1,6 @@
 
 import os
+import re
 import requests
 import streamlit as st
 
@@ -19,6 +20,11 @@ def get_poster(title, content_type='Movie'):
     if not API_KEY or not title:
         return None
 
+    # 괄호 안의 원어/별칭을 제외해 TMDB 제목 검색의 누락을 줄입니다.
+    search_title = re.sub(r'\s*\(.*?\)', '', str(title)).strip()
+    if not search_title:
+        search_title = str(title).strip()
+
     # 영화와 TV 프로그램 검색 구분
     if content_type == 'Movie':
         endpoint = '/search/movie'
@@ -35,7 +41,7 @@ def get_poster(title, content_type='Movie'):
 
     params = {
         'api_key': API_KEY,
-        'query': title,
+        'query': search_title,
         'language': 'en-US',
         'include_adult': 'false'
     }
@@ -52,7 +58,7 @@ def get_poster(title, content_type='Movie'):
         data = response.json()
         results = data.get('results', [])
 
-        # 입력한 작품명과 일치하는 결과 검색
+        # 우선 제목 또는 원제와 정확히 일치하는 검색 결과를 사용합니다.
         for item in results:
 
             names = [
@@ -60,14 +66,16 @@ def get_poster(title, content_type='Movie'):
                 item.get(original_field, '')
             ]
 
-            if title.strip().casefold() in [
-                name.strip().casefold() for name in names
-            ]:
+            if search_title.casefold() in [name.strip().casefold() for name in names if name]:
 
                 poster_path = item.get('poster_path')
 
                 if poster_path:
                     return IMAGE_URL + poster_path
+
+        # 정확히 일치하는 항목이 없으면 TMDB가 가장 적합하다고 반환한 결과를 사용합니다.
+        if results and results[0].get('poster_path'):
+            return IMAGE_URL + results[0]['poster_path']
 
         return None
 

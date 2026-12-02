@@ -6,6 +6,7 @@
 """
 import json
 import os
+import random
 import re
 from typing import Optional
 
@@ -73,26 +74,29 @@ MOOD_COMMENT_PROMPT = """
 후보에 없는 작품은 언급하지 말고, 사용자의 기분과 후보 작품이 잘 맞는 이유를 한국어로 짧게 설명하세요.
 """
 
+# 페어링은 정해둔 후보군에서 음식과 음료를 각각 하나씩 고릅니다.
+# AI는 고른 항목의 이름을 바꾸지 않고, 수식어와 한 줄 설명만 작성합니다.
+FOOD_OPTIONS = [
+    "팝콘", "나쵸", "치킨", "족발", "보쌈", "곱창", "라면", "닭발",
+    "피자", "떡볶이", "과자", "핫도그", "감자튀김", "햄버거", "만두",
+    "치즈볼", "오징어", "육포", "김밥", "순대", "어묵", "토스트",
+]
+
+DRINK_OPTIONS = [
+    "콜라", "사이다", "레몬에이드", "맥주", "하이볼", "핫초코", "아이스티",
+    "아이스커피", "탄산수", "오렌지 주스", "밀크티", "아메리카노", "포도 주스",
+]
+
 SNACK_PAIRING_PROMPT = """
 작품명: {title} ({media_type})
 장르: {genres}
-선택된 음식: {food}
-선택된 음료: {drink}
+이미 정해진 야식과 음료: {food} & {drink}
 
-선택된 음식과 음료 이름은 바꾸지 말고, 이 작품을 보며 먹기에 어울리는 수식어만 각각 하나씩 정해줘.
-음식 수식어는 음식 이름 앞에 자연스럽게 붙는 표현이어야 하고, 음료 수식어도 음료 이름 앞에 자연스럽게 붙어야 해.
-수식어만 짧게 작성하고 메뉴 이름, 문장, 번호, 마크다운은 출력하지 마.
+이 작품을 보며 먹기 좋은 이유를 작품 분위기에 맞춰 한국어 한 문장으로 써 주세요.
+정해진 음식과 음료 이름은 그대로 포함하고, 각각에 자연스러운 짧은 수식어를 붙여 주세요.
+함께 즐기라는 문장으로 마무리하세요. 예: 달콤한 팝콘과 시원한 콜라와 함께 즐거움을 더해보세요.
+설명 문장만 출력하고, 제목·번호·인용부호·마크다운 기호는 출력하지 마세요.
 """
-
-SNACK_PAIRING_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "food_modifier": {"type": "string"},
-        "drink_modifier": {"type": "string"},
-    },
-    "required": ["food_modifier", "drink_modifier"],
-    "additionalProperties": False,
-}
 
 ACTOR_NEWS_PROMPT = """
 배우 "{actor}" 본인의 최근 뉴스를 웹에서 검색하세요.
@@ -267,9 +271,9 @@ class NetflixMoodRecommender:
         return self._ask_text(model=self.reasoning_model, prompt=prompt)
 
     # 작품에 어울리는 야식·음료 페어링 추천
-    def generate_snack_pairing(
-        self, title: str, media_type: str, genres: str, food: str, drink: str
-    ) -> dict:
+    def generate_snack_pairing(self, title: str, media_type: str, genres: str) -> str:
+        food = random.choice(FOOD_OPTIONS)
+        drink = random.choice(DRINK_OPTIONS)
         prompt = SNACK_PAIRING_PROMPT.format(
             title=title,
             media_type=media_type,
@@ -277,12 +281,9 @@ class NetflixMoodRecommender:
             food=food,
             drink=drink,
         )
-        return self._ask_json(
-            model=self.translation_model,
-            prompt=prompt,
-            schema_name="snack_pairing_modifiers",
-            schema=SNACK_PAIRING_SCHEMA,
-        )
+        reason = self._ask_text(model=self.translation_model, prompt=prompt).strip()
+        # 조합 제목은 코드에서 직접 만들어 형식을 항상 고정합니다.
+        return f"{food} & {drink}\n{reason}"
 
     # 배우 이름으로 웹 검색해서 최근 뉴스 요약과 출처(제목/링크)를 반환
     # 뉴스가 없으면 빈 결과를 반환 (링크는 모델이 쓴 글이 아니라 검색 인용 정보에서만 가져옴)

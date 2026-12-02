@@ -122,10 +122,15 @@ def match_label(value) -> str:
     return f"취향 매칭률 {score}%"
 
 
-def brand_html(name: str) -> str:
+def brand_html(name: str, logo_uri: str = "") -> str:
+    mark = (
+        f'<img class="brand-logo" src="{logo_uri}" alt="">'
+        if logo_uri
+        else ""
+    )
     return f"""
 <div class="brand">
-  <span class="brand-mark" aria-hidden="true"></span>
+  {mark}
   <span class="brand-text">
     <strong>{html.escape(name)}</strong>
     <em>오늘 볼 작품 추천</em>
@@ -186,6 +191,16 @@ def survey_facts(total: int) -> str:
 """
         )
     return f'<ul class="survey-facts">{"".join(cards)}</ul>'
+
+
+def chat_heading() -> str:
+    return """
+<header class="page-head chat-head">
+  <p class="eyebrow">AI CURATION · AI 맞춤 추천</p>
+  <h1 class="page-title">오늘의 기분, <span class="title-accent">오늘의 작품.</span></h1>
+  <p class="dek">지금의 기분, 함께 보는 사람, 보고 싶은 분위기를 알려주세요. 당신에게 어울리는 작품을 찾아드릴게요.</p>
+</header>
+"""
 
 
 def page_heading(eyebrow: str, title: str, dek: str = "") -> str:
@@ -316,6 +331,8 @@ def detail_block(item: dict) -> str:
     culture = culture_label(item.get("culture")) or "정보 없음"
     cast = str(item.get("cast_text") or "").strip() or "출연 정보가 아직 없어요."
     poster_url = item.get("poster_url") or ""
+    short_plot = " ".join(str(item.get("plot_short") or "").split())
+    plot_html = f'<p class="detail-point">{html.escape(short_plot)}</p>' if short_plot else ""
     return f"""
 <section class="detail">
   <div class="detail-poster">{_poster_visual(title, kind, genre, poster_url)}</div>
@@ -328,6 +345,7 @@ def detail_block(item: dict) -> str:
     <p class="detail-meta">콘텐츠 유형 · {html.escape(kind)}</p>
     <p class="detail-meta">문화권 · {html.escape(culture)}</p>
     <p class="detail-cast"><span>출연</span> {html.escape(cast)}</p>
+    {plot_html}
   </div>
 </section>
 """
@@ -428,6 +446,8 @@ def watch_card(item: dict) -> str:
     title = str(item.get("title") or "제목 없음")
     link = str(item.get("link") or "")
     genre = genre_label(item.get("genre"))
+    kind = kind_label(item.get("content_type")) if item.get("content_type") else ""
+    meta = " · ".join(part for part in (kind, genre) if part)
     plot = str(item.get("plot") or "")
     poster = item.get("poster") or ""
     visual = _poster_visual(title, "작품", genre, poster)
@@ -452,7 +472,7 @@ def watch_card(item: dict) -> str:
   <div class="poster-frame">{visual}</div>
   <div>
     <h3>{title_html}</h3>
-    <p class="watch-meta">{html.escape(genre)}</p>
+    <p class="watch-meta">{html.escape(meta)}</p>
     <p class="watch-plot">{html.escape(plot)}</p>
     <p class="watch-meta">{link_html}</p>
   </div>

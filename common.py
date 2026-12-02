@@ -6,7 +6,7 @@ import streamlit as st
 from typetest import TYPE_INFO
 from recommender import recommend_items
 
-PROJECT_NAME = "오늘뭐보징"
+PROJECT_NAME = "오늘 뭐보징"
 TOP10_URL = "https://www.netflix.com/tudum/top10"
 
 CONTENT_FORMATS = ["영화", "드라마·시리즈", "예능·리얼리티", "다큐멘터리", "애니메이션"]
@@ -24,6 +24,7 @@ def init_state():
     ss.setdefault("result_origin", "home")
     ss.setdefault("user_type", "")
     ss.setdefault("content_kind", "movie")
+    ss.setdefault("chat_media", "all")
 
 
 def go(page):

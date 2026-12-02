@@ -2,9 +2,15 @@
 .env
 .env.*
 !.env.example
-.streamlit/secrets.toml
+!.env.sample
+!**/.env.example
+!**/.env.sample
 
-# Python caches and local virtual environments
+# Streamlit secrets
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+
+# Python-generated files
 __pycache__/
 *.py[cod]
 .venv/

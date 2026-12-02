@@ -7,7 +7,6 @@
 """
 import html
 import math
-import random
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -18,23 +17,12 @@ from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ct
 
 from common import go, get_observation_guide
 from media import korean_display_title, netflix_link, poster_url
-from ai_service import get_ai, get_actor_news, get_snack_pairing
+from ai_service import get_ai, get_actor_news, get_snack_pairing, translate_description
 from recommender import load_model
 import ui
 
 PAGE_SIZE = 5
 _HANGUL = re.compile(r"[가-힣]")
-
-FOOD_OPTIONS = [
-    "팝콘", "나쵸", "치킨", "족발", "보쌈", "곱창", "라면", "닭발", "피자",
-    "떡볶이", "과자", "핫도그", "감자튀김", "치즈스틱", "어니언링", "프레첼",
-    "오징어", "육포", "만두", "김밥", "순대", "어묵탕", "닭강정", "아이스크림",
-    "초콜릿", "쿠키", "붕어빵",
-]
-DRINK_OPTIONS = [
-    "콜라", "사이다", "레몬에이드", "맥주", "하이볼", "핫초코", "아이스티",
-    "바나나우유", "밀크티", "오렌지주스", "탄산수", "아이스커피",
-]
 
 
 def _set_page(page: int) -> None:
@@ -200,27 +188,28 @@ def _original_plot(item) -> str:
     return cleaned
 
 
-def _korean_plot(title: str, original: str) -> str:
+def _clip_plot(text: str, limit: int = 90) -> str:
+    compact = " ".join(str(text or "").split())
+    if len(compact) <= limit:
+        return compact
+    return compact[: limit - 1].rstrip() + "…"
+
+
+def _korean_plot(original: str):
+    """원문 줄거리를 한국어로 바꿉니다. 반환은 (표시 문장, 실패 안내)."""
     if not original:
-        return ""
+        return "", ""
     if _HANGUL.search(original):
-        return original
-    cache_key = f"plot_ko_{title}"
-    cached = st.session_state.get(cache_key)
-    if cached:
-        return cached
-    ai = get_ai()
-    if ai is None:
-        return original
+        return original, ""
+    if get_ai() is None:
+        return original, "OPENAI_API_KEY가 없어 원문을 표시합니다."
     try:
-        translated = ai.translate_descriptions_to_korean([original])
-        text = translated[0].strip() if translated else ""
-    except Exception:
-        return original
-    if not text:
-        return original
-    st.session_state[cache_key] = text
-    return text
+        text = translate_description(original)
+    except Exception as exc:
+        return original, f"번역에 실패해 원문을 표시합니다. ({type(exc).__name__})"
+    if not text or not _HANGUL.search(text):
+        return original, "번역 결과가 한국어가 아니어서 원문을 표시합니다."
+    return text, ""
 
 
 def _render_card(view, item_index, selected_title):
@@ -270,7 +259,17 @@ def _guide_sections(raw: str):
 
 def _render_selected_detail(view):
     title = str(view.get("title") or "선택한 작품")
-    st.markdown(ui.detail_block(view), unsafe_allow_html=True)
+    original = _original_plot(view)
+    if original:
+        with st.spinner("줄거리를 준비하는 중..."):
+            plot, plot_notice = _korean_plot(original)
+    else:
+        plot, plot_notice = "", ""
+    shown_view = dict(view)
+    shown_view["plot_short"] = _clip_plot(plot) if plot else ""
+    st.markdown(ui.detail_block(shown_view), unsafe_allow_html=True)
+    if plot_notice:
+        st.caption(plot_notice)
 
     link = view.get("link") or ""
     if link:
@@ -287,12 +286,9 @@ def _render_selected_detail(view):
         args=(title,),
     )
     if plot_open:
-        original = _original_plot(view)
-        if not original:
+        if not plot:
             st.markdown('<p class="plot-panel">줄거리 정보가 아직 없어요.</p>', unsafe_allow_html=True)
         else:
-            with st.spinner("줄거리를 불러오는 중..."):
-                plot = _korean_plot(title, original)
             shown = html.escape(plot).replace("\n", "<br>")
             st.markdown(f'<p class="plot-panel">{shown}</p>', unsafe_allow_html=True)
 
@@ -355,38 +351,15 @@ def _source_name(url: str) -> str:
     return host or "출처"
 
 
-def _wa_gwa(word: str) -> str:
-    """한글 받침에 따라 자연스러운 '와/과'를 반환합니다."""
-    if not word:
-        return "와"
-    last = word[-1]
-    if "가" <= last <= "힣":
-        has_batchim = (ord(last) - 0xAC00) % 28 != 0
-        return "과" if has_batchim else "와"
-    return "와"
-
-
-def _food_pairing_for(title: str, kind: str, genres: str, media_type: str):
-    """선택한 작품별 메뉴 조합을 세션에 보관하고, AI는 수식어만 생성합니다."""
-    key = f"{kind}:{title}"
-    pairings = st.session_state.setdefault("food_pairings", {})
-    if key not in pairings:
-        food = random.choice(FOOD_OPTIONS)
-        drink = random.choice(DRINK_OPTIONS)
-        modifiers = get_snack_pairing(title, media_type, genres, food, drink)
-        pairings[key] = {"food": food, "drink": drink, "modifiers": modifiers}
-
-    pairing = pairings[key]
-    food = pairing["food"]
-    drink = pairing["drink"]
-    modifiers = pairing["modifiers"]
-    food_modifier = str(modifiers.get("food_modifier", "맛있는")).strip() or "맛있는"
-    drink_modifier = str(modifiers.get("drink_modifier", "시원한")).strip() or "시원한"
-    reason = (
-        f"{food_modifier} {food}{_wa_gwa(food)} "
-        f"{drink_modifier} {drink}{_wa_gwa(drink)} 함께 즐거움을 더해보세요."
-    )
-    return f"{food} & {drink}", reason
+def _food_view(text: str, genre: str):
+    raw = str(text or "").strip()
+    if not raw:
+        return "", ""
+    lines = [line.strip(" -•·") for line in raw.splitlines() if line.strip()]
+    if len(lines) >= 2 and len(lines[0]) <= 48:
+        return lines[0], " ".join(lines[1:])
+    genre_name = ui.genre_label(genre) or "이 작품"
+    return raw.replace("\n", " · "), f"{genre_name} 작품을 볼 때 곁들이기 좋은 메뉴로 추천되었습니다."
 
 
 def _render_future_sections(selected_item):
@@ -403,12 +376,13 @@ def _render_future_sections(selected_item):
     else:
         try:
             with st.spinner("어울리는 음식을 고르는 중..."):
-                name, reason = _food_pairing_for(
+                pairing = get_snack_pairing(
                     title,
-                    kind,
-                    str(selected_item.get("genre", "")),
                     _kind_label(kind),
+                    str(selected_item.get("genre", "")),
+                    "curated-menu-v2",
                 )
+            name, reason = _food_view(pairing, str(selected_item.get("genre", "")))
             if not name:
                 st.markdown(
                     ui.food_html("추천 결과가 비어 있어요", "이번에는 음식 이름을 받지 못했습니다. 잠시 후 다시 선택해 주세요."),
